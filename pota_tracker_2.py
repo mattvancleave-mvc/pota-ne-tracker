@@ -22,6 +22,8 @@ LOCATION_CODE = "US-NE"
 API_URL = f"https://api.pota.app/location/parks/{LOCATION_CODE}"
 DATA_DIR = "./pota_data"
 
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
+
 SENDER_EMAIL = "clubfullofpinkponies@gmail.com"
 APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD")  # GitHub secret
 RECEIVER_EMAIL = "mattvancleave@gmail.com"
@@ -95,6 +97,17 @@ def send_email(subject: str, body: str):
         server.login(SENDER_EMAIL, APP_PASSWORD)
         server.send_message(msg)
 
+def send_discord(subject: str, body: str):
+    if not DISCORD_WEBHOOK_URL:
+        print("No DISCORD_WEBHOOK_URL set, skipping Discord.")
+        return
+    message = f"**{subject}**\n```\n{body}\n```"
+    # Discord caps messages at 2000 characters
+    if len(message) > 1990:
+        message = message[:1980] + "\n...```"
+    resp = requests.post(DISCORD_WEBHOOK_URL, json={"content": message}, timeout=10)
+    resp.raise_for_status()
+
 # ── Main ──────────────────────────────────────────────────────
 
 def main():
@@ -129,6 +142,7 @@ def main():
     subject = f"POTA Nebraska Park Tracker — {today.strftime('%Y-%m-%d')}"
     body = format_email(diff)
     send_email(subject, body)
+    send_discord(subject, body)
     print(body)
 
 if __name__ == "__main__":
