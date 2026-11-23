@@ -5,13 +5,14 @@ POTA Nebraska Park Tracker — improved
 - Saves daily snapshots only if there are new/removed parks
 - Maintains history in pota_data/
 - Sends email with summary of changes
+- Posts to Discord on changes (and on every manual run)
 """
 
 import os
 import sys
 import json
 import requests
-from datetime import datetime, timedelta
+from datetime import datetime
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -114,35 +115,35 @@ def main():
     os.makedirs(DATA_DIR, exist_ok=True)
 
     today = datetime.now()
-    yesterday = today - timedelta(days=1)
-
+    
     today_file = snapshot_filename(today)
-    yesterday_file = snapshot_filename(yesterday)
-
+    
     parks_list = fetch_parks()
     today_map = {p["reference"]: p for p in parks_list}
 
-    yesterday_map = load_snapshot(yesterday_file)
-
-    # fallback to latest snapshot if yesterday missing
-    if yesterday_map is None:
-        files = sorted([f for f in os.listdir(DATA_DIR) if f.endswith(".json")])
-        if files:
-            yesterday_map = load_snapshot(os.path.join(DATA_DIR, files[-1]))
-        else:
-            yesterday_map = {}
-
+    files = sorted(f for f in os.listdir(DATA_DIR)
+               if f.startswith("parks_") and f.endswith(".json"))
+    yesterday_map = load_snapshot(os.path.join(DATA_DIR, files[-1])) if files else {}
+    
     diff = compare_snapshots(today_map, yesterday_map)
 
-    # only save snapshot if there are changes
-    if diff["new_parks"] or diff["removed_parks"]:
-        save_snapshot(parks_list, today_file)
-
-    # send email
     subject = f"POTA Nebraska Park Tracker — {today.strftime('%Y-%m-%d')}"
     body = format_email(diff)
+
+    has_changes = bool(diff["new_parks"] or diff["removed_parks"])
+    is_manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+
+    # only save snapshot if there are changes
+    if has_changes:
+        save_snapshot(parks_list, today_file)
+
+    # post to Discord on changes, or always on manual runs
+    if has_changes or is_manual:
+        send_discord(subject, body)
+
+    # send email
     send_email(subject, body)
-    send_discord(subject, body)
+
     print(body)
 
 if __name__ == "__main__":
